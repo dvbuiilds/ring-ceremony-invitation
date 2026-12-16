@@ -273,8 +273,8 @@
 
   <!-- Floating Bottom-Right Shehnai Music Button -->
   <div class="fixed bottom-4 right-4 z-40 flex items-center gap-2">
-    <div id="music-tooltip" class="hidden sm:block bg-maroon-900/90 text-gold-300 text-xs px-3 py-1.5 rounded-full border border-gold-500/40 shadow-md transition-opacity duration-500">Pause Shehnai</div>
-    <button id="music-toggle-btn" onclick="toggleMusic()" aria-label="Toggle Shehnai Music" class="w-12 h-12 rounded-full bg-gradient-to-br from-maroon-800 to-maroon-950 text-gold-400 border-2 border-gold-500 shadow-xl flex items-center justify-center transition-transform active:scale-90">
+    <div id="music-tooltip" class="hidden sm:block bg-maroon-900/90 text-gold-300 text-xs px-3 py-1.5 rounded-full border border-gold-500/40 shadow-md transition-opacity duration-500">Pause Music</div>
+    <button id="music-toggle-btn" onclick="toggleMusic()" aria-label="Toggle Music" class="w-12 h-12 rounded-full bg-gradient-to-br from-maroon-800 to-maroon-950 text-gold-400 border-2 border-gold-500 shadow-xl flex items-center justify-center transition-transform active:scale-90">
       <i id="music-icon" class="fa-solid fa-music text-base"></i>
     </button>
   </div>
@@ -908,7 +908,7 @@
 
       wrapper.classList.add('is-open');
 
-      // Start gentle background shehnai melody on first user gesture if not already playing
+      // Start background music on this first user gesture (tap on the card)
       if (!isMusicPlaying) {
         startShehnaiAudio();
       }
@@ -1075,110 +1075,78 @@
     }
 
     /* =========================================================================
-       7. SOFT SHEHNAI-STYLE AMBIENT MELODY (WEB AUDIO API - ZERO EXTERNAL FILES)
+       7. BACKGROUND MUSIC (MP3 FILE)
+       Primary: music.mp3 in the same folder as index.html (GitHub repo root)
+       Fallback: hosted copy, used if the local file is missing (e.g. exported standalone HTML)
        ========================================================================= */
-    let audioCtx = null;
+    const MUSIC_SOURCES = [
+      'music.mp3',
+      'https://justsurreallove.vercel.app/assets/music.mp3'
+    ];
+    const MUSIC_VOLUME = 0.6;
+
+    let bgAudio = null;
+    let musicSrcIndex = 0;
     let isMusicPlaying = false;
-    let melodyInterval = null;
-    let droneNodes = [];
+
+    function getBgAudio() {
+      if (bgAudio) return bgAudio;
+      bgAudio = new Audio();
+      bgAudio.loop = true;
+      bgAudio.preload = 'auto';
+      bgAudio.volume = MUSIC_VOLUME;
+      bgAudio.src = MUSIC_SOURCES[musicSrcIndex];
+      // If the local file can't be loaded, try the next source
+      bgAudio.addEventListener('error', () => {
+        if (musicSrcIndex < MUSIC_SOURCES.length - 1) {
+          musicSrcIndex++;
+          bgAudio.src = MUSIC_SOURCES[musicSrcIndex];
+          if (isMusicPlaying) bgAudio.play().catch(() => {});
+        } else {
+          console.warn('Background music could not be loaded.');
+          isMusicPlaying = false;
+          updateMusicUI(false);
+        }
+      });
+      return bgAudio;
+    }
 
     function startShehnaiAudio() {
-      try {
-        if (!audioCtx) {
-          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        }
-        if (audioCtx.state === 'suspended') {
-          audioCtx.resume();
-        }
-        if (isMusicPlaying) return;
-
-        isMusicPlaying = true;
-        updateMusicUI(true);
-
-        // Subtle Tanpura-like warm drone (Sa = D3 146.83Hz, Pa = A3 220Hz)
-        const masterGain = audioCtx.createGain();
-        masterGain.gain.setValueAtTime(0.055, audioCtx.currentTime);
-        masterGain.connect(audioCtx.destination);
-
-        [146.83, 220.00].forEach(freq => {
-          const osc = audioCtx.createOscillator();
-          const filter = audioCtx.createBiquadFilter();
-          osc.type = 'triangle';
-          osc.frequency.value = freq;
-          filter.type = 'lowpass';
-          filter.frequency.value = 420;
-          osc.connect(filter);
-          filter.connect(masterGain);
-          osc.start();
-          droneNodes.push(osc);
+      if (isMusicPlaying) return;
+      const audio = getBgAudio();
+      isMusicPlaying = true;
+      updateMusicUI(true);
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch((e) => {
+          // Autoplay blocked (no user gesture yet) - reset so the button can start it
+          console.warn('Audio play blocked until user gesture.', e);
+          isMusicPlaying = false;
+          updateMusicUI(false);
         });
-
-        // Raag Yaman / Kalyan auspicious notes (D4, E4, F#4, A4, B4, C#5, D5)
-        const scaleNotes = [293.66, 329.63, 369.99, 440.00, 493.88, 554.37, 587.33];
-        const phrasePattern = [0, 1, 2, 3, 4, 3, 2, 1, 0, 3, 4, 6, 5, 4, 3, 1];
-        let step = 0;
-
-        function playShehnaiNote() {
-          if (!isMusicPlaying || !audioCtx) return;
-          const now = audioCtx.currentTime;
-          const freq = scaleNotes[phrasePattern[step % phrasePattern.length]];
-          step++;
-
-          const osc1 = audioCtx.createOscillator();
-          const osc2 = audioCtx.createOscillator();
-          const filter = audioCtx.createBiquadFilter();
-          const noteGain = audioCtx.createGain();
-
-          // Warm reed-like timbre (sawtooth + sine blended through bandpass)
-          osc1.type = 'sawtooth';
-          osc2.type = 'sine';
-          osc1.frequency.setValueAtTime(freq * 0.992, now);
-          osc1.frequency.exponentialRampToValueAtTime(freq, now + 0.14); // Meend / glide
-          osc2.frequency.setValueAtTime(freq, now);
-
-          filter.type = 'bandpass';
-          filter.frequency.setValueAtTime(950, now);
-          filter.Q.setValueAtTime(2.2, now);
-
-          noteGain.gain.setValueAtTime(0.001, now);
-          noteGain.gain.linearRampToValueAtTime(0.065, now + 0.22);
-          noteGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.45);
-
-          osc1.connect(filter);
-          osc2.connect(filter);
-          filter.connect(noteGain);
-          noteGain.connect(audioCtx.destination);
-
-          osc1.start(now);
-          osc2.start(now);
-          osc1.stop(now + 1.5);
-          osc2.stop(now + 1.5);
-        }
-
-        playShehnaiNote();
-        melodyInterval = setInterval(playShehnaiNote, 1350);
-      } catch (e) {
-        console.warn("Web Audio blocked until user gesture.", e);
       }
     }
 
     function stopShehnaiAudio() {
       isMusicPlaying = false;
       updateMusicUI(false);
-      clearInterval(melodyInterval);
-      droneNodes.forEach(osc => {
-        try { osc.stop(); } catch (e) {}
-      });
-      droneNodes = [];
+      if (bgAudio) bgAudio.pause();
     }
+
+    // Pause when the guest switches tabs / locks the phone, resume on return
+    document.addEventListener('visibilitychange', () => {
+      if (!bgAudio || !isMusicPlaying) return;
+      if (document.hidden) bgAudio.pause();
+      else bgAudio.play().catch(() => {});
+    });
 
     function toggleMusic() {
       if (isMusicPlaying) {
         stopShehnaiAudio();
-        showToast('Shehnai melody paused');
+        showToast('Music paused');
       } else {
         startShehnaiAudio();
-        showToast('Playing soft Shehnai melody');
+        showToast('Playing music');
       }
     }
 
@@ -1189,11 +1157,11 @@
       if (playing) {
         btn.classList.add('music-playing');
         icon.className = 'fa-solid fa-pause text-base';
-        if (tip) tip.textContent = 'Pause Shehnai';
+        if (tip) tip.textContent = 'Pause Music';
       } else {
         btn.classList.remove('music-playing');
         icon.className = 'fa-solid fa-music text-base';
-        if (tip) tip.textContent = 'Play Shehnai Melody';
+        if (tip) tip.textContent = 'Play Music';
       }
     }
 
